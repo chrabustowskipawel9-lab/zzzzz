@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 import random
 import pandas as pd
 
@@ -12,6 +13,19 @@ DOMYSLNE_TOWARY: list[str] = [
     "Narożnik ochronny tekturowy",
     "Zafoliowany zestaw zgrzewek",
 ]
+
+
+def pusta_historia() -> pd.DataFrame:
+    """Tworzy pusty DataFrame historii operacji o wymaganych kolumnach."""
+    return pd.DataFrame(
+        {
+            "czas": pd.Series(dtype="str"),
+            "operacja": pd.Series(dtype="str"),
+            "nazwa": pd.Series(dtype="str"),
+            "zmiana": pd.Series(dtype="str"),
+            "stan_po": pd.Series(dtype="int64"),
+        }
+    )
 
 
 def generuj_towary(seed: int = 42) -> pd.DataFrame:
@@ -81,14 +95,52 @@ def wydanie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
     return out
 
 
-def towary_ponizej_progu(df: pd.DataFrame, prog: int = 5) -> pd.DataFrame:
-    """Dodatkowa funkcja: zwraca kopię pozycji ze stanem poniżej zadanego progu."""
-    if not isinstance(prog, int) or isinstance(prog, bool) or prog < 0:
-        raise ValueError("Próg musi być liczbą całkowitą nieujemną.")
+def rejestruj_operacje(
+    historia_df: pd.DataFrame,
+    typ_operacji: str,
+    nazwa: str,
+    n: int,
+    stan_po: int,
+) -> pd.DataFrame:
+    """Dopisuje wpis o wykonanej operacji na kopii DataFrame historii i zwraca nową tabelę."""
+    if typ_operacji not in ("Dostawa", "Wydanie"):
+        raise ValueError("Niepoprawny typ operacji. Dozwolone: 'Dostawa' lub 'Wydanie'.")
 
-    out = df.copy()
-    out["liczba"] = out["liczba"].astype("int64")
-    filtrowane = out[out["liczba"] < int(prog)].sort_values(
-        by=["liczba", "nazwa"], ascending=[True, True]
+    nazwa_czyszczona = nazwa.strip()
+    if not nazwa_czyszczona:
+        raise ValueError("Nazwa towaru nie może być pusta.")
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        raise ValueError("Ilość operacji musi być liczbą całkowitą większą lub równą 1.")
+    if not isinstance(stan_po, int) or isinstance(stan_po, bool) or stan_po < 0:
+        raise ValueError("Stan po operacji musi być liczbą całkowitą nieujemną.")
+
+    out = historia_df.copy()
+    znak = "+" if typ_operacji == "Dostawa" else "-"
+    znacznik_czasu = datetime.now().strftime("%H:%M:%S")
+
+    nowy_wpis = pd.DataFrame(
+        {
+            "czas": [znacznik_czasu],
+            "operacja": [typ_operacji],
+            "nazwa": [nazwa_czyszczona],
+            "zmiana": [f"{znak}{int(n)}"],
+            "stan_po": [int(stan_po)],
+        }
     )
-    return filtrowane.reset_index(drop=True)
+    nowy_wpis["czas"] = nowy_wpis["czas"].astype("str")
+    nowy_wpis["operacja"] = nowy_wpis["operacja"].astype("str")
+    nowy_wpis["nazwa"] = nowy_wpis["nazwa"].astype("str")
+    nowy_wpis["zmiana"] = nowy_wpis["zmiana"].astype("str")
+    nowy_wpis["stan_po"] = nowy_wpis["stan_po"].astype("int64")
+
+    if out.empty:
+        return nowy_wpis.reset_index(drop=True)
+
+    return pd.concat([out, nowy_wpis], ignore_index=True)
+
+
+def filtruj_towary(
+    df: pd.DataFrame,
+    szukaj: str = "",
+    tylko_zero: bool = False,
+    max_liczba: int |
