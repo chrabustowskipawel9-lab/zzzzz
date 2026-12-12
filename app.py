@@ -5,11 +5,16 @@ from magazyn import (
     przyjecie,
     pusta_historia,
     rejestruj_operacje,
+    towary_ponizej_progu,
     wydanie,
 )
 
-st.title("Wykresy magazynu")
+st.set_page_config(page_title="Magazyn: dostawa i wydanie — Etap 2", layout="centered")
 
+st.title("Obsługa dostaw i wydań towarów")
+st.caption("Etap 2/3: stan magazynowy oraz dziennik operacji w pamięci bieżącej sesji.")
+
+# Inicjalizacja danych i historii tylko raz dla danej sesji użytkownika
 if "towary" not in st.session_state:
     st.session_state["towary"] = generuj_towary(seed=42)
 
@@ -18,54 +23,73 @@ if "historia" not in st.session_state:
 
 df_aktualny = st.session_state["towary"]
 df_historia = st.session_state["historia"]
-nazwy = df_aktualny["nazwa"].tolist()
+istniejace_nazwy = df_aktualny["nazwa"].tolist()
 
-with st.form("formularz"):
-    tryb = st.radio("Towar", ["Z listy", "Ręcznie"], horizontal=True)
-    if tryb == "Z listy" and nazwy:
-        towar = st.selectbox("Wybierz towar", nazwy)
+with st.form("formularz_dostawa_wydanie", clear_on_submit=False):
+    st.subheader("Rejestracja dostawy lub wydania")
+
+    tryb_wpisu = st.radio(
+        "Źródło nazwy towaru",
+        options=["Wybierz z listy", "Wpisz nazwę ręcznie (nowa dostawa lub wydanie)"],
+        horizontal=True,
+    )
+
+    if tryb_wpisu == "Wybierz z listy" and istniejace_nazwy:
+        towar = st.selectbox("Towar", options=istniejace_nazwy)
     else:
-        towar = st.text_input("Wpisz nazwę towaru")
+        towar = st.text_input("Towar", placeholder="np. Folia bąbelkowa")
 
     ilosc = int(st.number_input("Ilość", min_value=1, step=1, value=1))
-    operacja = st.selectbox("Operacja", ["Dostawa", "Wydanie"])
-    ok = st.form_submit_button("Zatwierdź")
+    operacja = st.selectbox("Operacja", options=["Dostawa", "Wydanie"])
 
-if ok:
+    zatwierdz = st.form_submit_button("Zatwierdź operację")
+
+if zatwierdz:
     try:
-        nazwa_ok = towar.strip()
+        nazwa_czyszczona = towar.strip()
         if operacja == "Dostawa":
-            nowy_df = przyjecie(df_aktualny, nazwa_ok, ilosc)
+            nowy_df = przyjecie(df_aktualny, nazwa_czyszczona, ilosc)
+            stan_po = int(nowy_df.loc[nowy_df["nazwa"] == nazwa_czyszczona, "liczba"].iloc[0])
+            st.session_state["towary"] = nowy_df
+            st.session_state["historia"] = rejestruj_operacje(
+                df_historia, "Dostawa", nazwa_czyszczona, ilosc, stan_po
+            )
+            st.success(f"Zarejestrowano dostawę: {nazwa_czyszczona} (+{ilosc} szt.).")
         else:
-            nowy_df = wydanie(df_aktualny, nazwa_ok, ilosc)
-
-        stan_po = int(nowy_df.loc[nowy_df["nazwa"] == nazwa_ok, "liczba"].iloc[0])
-        st.session_state["towary"] = nowy_df
-        st.session_state["historia"] = rejestruj_operacje(
-            df_historia, operacja, nazwa_ok, ilosc, stan_po
-        )
+            nowy_df = wydanie(df_aktualny, nazwa_czyszczona, ilosc)
+            stan_po = int(nowy_df.loc[nowy_df["nazwa"] == nazwa_czyszczona, "liczba"].iloc[0])
+            st.session_state["towary"] = nowy_df
+            st.session_state["historia"] = rejestruj_operacje(
+                df_historia, "Wydanie", nazwa_czyszczona, ilosc, stan_po
+            )
+            st.success(f"Zarejestrowano wydanie: {nazwa_czyszczona} (-{ilosc} szt.).")
         st.rerun()
-    except ValueError as err:
-        st.error(str(err))
+    except ValueError as exc:
+        st.error(str(exc))
 
-st.subheader("Stan towarów (szt.)")
-st.bar_chart(st.session_state["towary"].set_index("nazwa")["liczba"])
+st.subheader("Aktualny stan magazynowy")
+st.dataframe(st.session_state["towary"], use_container_width=True, hide_index=True)
 
-st.subheader("Tabela stanów")
-st.dataframe(st.session_state["towary"], hide_index=True)
+# Metryki operacji zarejestrowanych w bieżącej sesji
+liczba_dostaw = int((st.session_state["historia"]["operacja"] == "Dostawa").sum())
+liczba_wydan = int((st.session_state["historia"]["operacja"] == "Wydanie").sum())
 
-st.subheader("Ruch w sesji (dostawy / wydania)")
+col1, col2 = st.columns(2)
+col1.metric("Liczba dostaw w sesji", liczba_dostaw)
+col2.metric("Liczba wydań w sesji", liczba_wydan)
+
+st.subheader("Historia operacji (dziennik sesji)")
 if st.session_state["historia"].empty:
-    st.write("Brak operacji w tej sesji.")
+    st.info("Brak zarejestrowanych operacji w tej sesji.")
 else:
-    ruch = st.session_state["historia"].copy()
-    ruch["ilosc"] = ruch["zmiana"].str.lstrip("+-").astype("int64")
-    pivot = ruch.pivot_table(
-        index="nazwa",
-        columns="operacja",
-        values="ilosc",
-        aggfunc="sum",
-        fill_value=0,
-    )
-    st.bar_chart(pivot)
-    st.dataframe(st.session_state["historia"], hide_index=True)
+    # Najnowsze operacje na górze bez modyfikowania oryginalnego kolejnego indeksu
+    historia_widok = st.session_state["historia"].iloc[::-1].reset_index(drop=True)
+    st.dataframe(historia_widok, use_container_width=True, hide_index=True)
+
+with st.expander("Towary poniżej progu uzupełnienia (domyślnie < 5 szt.)"):
+    prog = st.slider("Próg uzupełnienia (szt.)", min_value=1, max_value=20, value=5)
+    df_alerty = towary_ponizej_progu(st.session_state["towary"], prog=prog)
+    if df_alerty.empty:
+        st.info("Wszystkie pozycje są powyżej wybranego progu.")
+    else:
+        st.dataframe(df_alerty, use_container_width=True, hide_index=True)
