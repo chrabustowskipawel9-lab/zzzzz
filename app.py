@@ -1,15 +1,15 @@
 import streamlit as st
-import magazyn as mag
+import magazyn
 
 
 st.set_page_config(page_title="Magazyn - dostawy i wydania")
 st.title("Magazyn - dostawy i wydania")
 
 if "towary" not in st.session_state:
-    st.session_state["towary"] = mag.generuj_towary(seed=42)
+    st.session_state["towary"] = magazyn.generuj_towary(seed=42)
 
 if "historia" not in st.session_state:
-    st.session_state["historia"] = mag.pusta_historia()
+    st.session_state["historia"] = magazyn.pusta_historia()
 
 df_aktualny = st.session_state["towary"]
 df_historia = st.session_state["historia"]
@@ -32,13 +32,13 @@ if zatwierdz:
     try:
         nazwa_ok = towar.strip()
         if operacja == "Dostawa":
-            nowy_df = mag.przyjecie(df_aktualny, nazwa_ok, ilosc)
+            nowy_df = magazyn.przyjecie(df_aktualny, nazwa_ok, ilosc)
         else:
-            nowy_df = mag.wydanie(df_aktualny, nazwa_ok, ilosc)
+            nowy_df = magazyn.wydanie(df_aktualny, nazwa_ok, ilosc)
 
         stan_po = int(nowy_df.loc[nowy_df["nazwa"] == nazwa_ok, "liczba"].iloc[0])
         st.session_state["towary"] = nowy_df
-        st.session_state["historia"] = mag.rejestruj_operacje(
+        st.session_state["historia"] = magazyn.rejestruj_operacje(
             df_historia, operacja, nazwa_ok, ilosc, stan_po
         )
         st.rerun()
@@ -47,7 +47,7 @@ if zatwierdz:
 
 st.subheader("Wyszukiwanie i filtry")
 szukaj = st.text_input("Szukaj po nazwie")
-tylko_zero = st.checkbox("Tylko towar z zerowym stanem (liczba == 0)")
+tylko_zero = st.checkbox("Tylko towar z zerowym stanem")
 uzyj_limitu = st.checkbox("Filtruj po maksymalnej ilosci")
 max_ilosc = (
     int(st.number_input("Maksymalna liczba sztuk", min_value=0, step=1, value=10))
@@ -55,14 +55,14 @@ max_ilosc = (
     else None
 )
 
-df_widok = mag.filtruj_towary(
+df_widok = magazyn.filtruj_towary(
     st.session_state["towary"],
     szukaj=szukaj,
     tylko_zero=tylko_zero,
     max_liczba=max_ilosc,
 )
 
-st.subheader("Wykres stanu towarow (szt.)")
+st.subheader("Wykres stanu towarow")
 if df_widok.empty:
     st.write("Brak towarow spelniajacych kryteria filtra.")
 else:
@@ -71,7 +71,7 @@ else:
 st.subheader("Stan magazynowy")
 st.dataframe(df_widok, use_container_width=True, hide_index=True)
 
-st.subheader("Ruch w sesji (dostawy / wydania)")
+st.subheader("Ruch w sesji")
 if st.session_state["historia"].empty:
     st.write("Brak zarejestrowanych operacji w tej sesji.")
 else:
