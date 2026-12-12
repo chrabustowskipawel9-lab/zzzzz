@@ -1,62 +1,102 @@
 import streamlit as st
 
 from magazyn import (
+    filtruj_towary,
     generuj_towary,
     przyjecie,
-    towary_ponizej_progu,
+    pusta_historia,
+    rejestruj_operacje,
     wydanie,
 )
 
-st.set_page_config(page_title="Magazyn: dostawa i wydanie — Etap 1", layout="centered")
+st.set_page_config(page_title="Magazyn — dostawy i wydania")
+st.title("Magazyn — dostawy i wydania")
 
-st.title("Obsługa dostaw i wydań towarów")
-st.caption("Etap 1/3: dane przechowywane wyłącznie w pamięci RAM bieżącej sesji.")
-
-# Generowanie danych tylko raz dla danej sesji użytkownika
 if "towary" not in st.session_state:
     st.session_state["towary"] = generuj_towary(seed=42)
 
+if "historia" not in st.session_state:
+    st.session_state["historia"] = pusta_historia()
+
 df_aktualny = st.session_state["towary"]
-istniejace_nazwy = df_aktualny["nazwa"].tolist()
+df_historia = st.session_state["historia"]
+nazwy = df_aktualny["nazwa"].tolist()
 
-with st.form("formularz_dostawa_wydanie", clear_on_submit=False):
-    st.subheader("Rejestracja dostawy lub wydania")
+# Formularz dostawy i wydania
+with st.form("formularz_ruchu", clear_on_submit=False):
+    st.subheader("Dostawa / Wydanie")
+    tryb = st.radio("Towar", ["Z listy", "Ręcznie"], horizontal=True)
 
-    tryb_wpisu = st.radio(
-        "Źródło nazwy towaru",
-        options=["Wybierz z listy", "Wpisz nazwę ręcznie (nowa dostawa lub wydanie)"],
-        horizontal=True,
-    )
-
-    if tryb_wpisu == "Wybierz z listy" and istniejace_nazwy:
-        towar = st.selectbox("Towar", options=istniejace_nazwy)
+    if tryb == "Z listy" and nazwy:
+        towar = st.selectbox("Wybierz towar", nazwy)
     else:
-        towar = st.text_input("Towar", placeholder="np. Folia bąbelkowa")
+        towar = st.text_input("Wpisz nazwę towaru", placeholder="np. Folia bąbelkowa")
 
     ilosc = int(st.number_input("Ilość", min_value=1, step=1, value=1))
-    operacja = st.selectbox("Operacja", options=["Dostawa", "Wydanie"])
-
-    zatwierdz = st.form_submit_button("Zatwierdź operację")
+    operacja = st.selectbox("Operacja", ["Dostawa", "Wydanie"])
+    zatwierdz = st.form_submit_button("Zatwierdź")
 
 if zatwierdz:
     try:
+        nazwa_ok = towar.strip()
         if operacja == "Dostawa":
-            st.session_state["towary"] = przyjecie(df_aktualny, towar, ilosc)
-            st.success(f"Zarejestrowano dostawę: {towar.strip()} (+{ilosc} szt.).")
+            nowy_df = przyjecie(df_aktualny, nazwa_ok, ilosc)
         else:
-            st.session_state["towary"] = wydanie(df_aktualny, towar, ilosc)
-            st.success(f"Zarejestrowano wydanie: {towar.strip()} (-{ilosc} szt.).")
+            nowy_df = wydanie(df_aktualny, nazwa_ok, ilosc)
+
+        stan_po = int(nowy_df.loc[nowy_df["nazwa"] == nazwa_ok, "liczba"].iloc[0])
+        st.session_state["towary"] = nowy_df
+        st.session_state["historia"] = rejestruj_operacje(
+            df_historia, operacja, nazwa_ok, ilosc, stan_po
+        )
         st.rerun()
-    except ValueError as exc:
-        st.error(str(exc))
+    except ValueError as err:
+        st.error(str(err))
 
-st.subheader("Aktualny stan magazynowy")
-st.dataframe(st.session_state["towary"], use_container_width=True, hide_index=True)
+# Wyszukiwanie i filtrowanie towarów
+st.subheader("Wyszukiwanie i filtry")
+szukaj = st.text_input("Szukaj po nazwie", placeholder="np. paleta, folia, karton...")
+tylko_zero = st.checkbox("Tylko towar z zerowym stanem (liczba == 0)")
+uzyj_limitu = st.checkbox("Filtruj po maksymalnej ilości")
+max_ilosc = (
+    int(st.number_input("Maksymalna liczba sztuk", min_value=0, step=1, value=10))
+    if uzyj_limitu
+    else None
+)
 
-with st.expander("Towary poniżej progu uzupełnienia (domyślnie < 5 szt.)"):
-    prog = st.slider("Próg uzupełnienia (szt.)", min_value=1, max_value=20, value=5)
-    df_alerty = towary_ponizej_progu(st.session_state["towary"], prog=prog)
-    if df_alerty.empty:
-        st.info("Wszystkie pozycje są powyżej wybranego progu.")
-    else:
-        st.dataframe(df_alerty, use_container_width=True, hide_index=True)
+df_widok = filtruj_towary(
+    st.session_state["towary"],
+    szukaj=szukaj,
+    tylko_zero=tylko_zero,
+    max_liczba=max_ilosc,
+)
+
+# Wykres i tabela stanów
+st.subheader("Wykres stanu towarów (szt.)")
+if df_widok.empty:
+    st.write("Brak towarów spełniających kryteria filtra.")
+else:
+    st.bar_chart(df_widok.set_index("nazwa")["liczba"])
+
+st.subheader("Stan magazynowy")
+st.dataframe(df_widok, use_container_width=True, hide_index=True)
+
+# Wykres ruchu w sesji i historia operacji
+st.subheader("Ruch w sesji (dostawy / wydania)")
+if st.session_state["historia"].empty:
+    st.write("Brak zarejestrowanych operacji w tej sesji.")
+else:
+    ruch = st.session_state["historia"].copy()
+    ruch["ilosc"] = ruch["zmiana"].str.lstrip("+-").astype("int64")
+    pivot = ruch.pivot_table(
+        index="nazwa",
+        columns="operacja",
+        values="ilosc",
+        aggfunc="sum",
+        fill_value=0,
+    )
+    st.bar_chart(pivot)
+
+    st.subheader("Historia operacji")
+    historia_widok = st.session_state["historia"].iloc[::-1].reset_index(drop=True)
+    st.dataframe(historia_widok, use_container_width=True, hide_index=True)
