@@ -1,22 +1,21 @@
-from __future__ import annotations
-
 from datetime import datetime
 import random
 import pandas as pd
 
-DOMYSLNE_TOWARY: list[str] = [
+
+DOMYSLNE_TOWARY = [
     "Paleta drewniana EUR",
     "Folia stretch czarna",
     "Karton klapowy 600x400",
-    "Taśma pakowa akrylowa",
+    "Tasma pakowa akrylowa",
     "Etykieta logistyczna termiczna",
-    "Narożnik ochronny tekturowy",
+    "Naroznik ochronny tekturowy",
     "Zafoliowany zestaw zgrzewek",
 ]
 
 
-def pusta_historia() -> pd.DataFrame:
-    """Tworzy pusty DataFrame historii operacji o wymaganych kolumnach."""
+def pusta_historia():
+    """Tworzy pusty DataFrame historii operacji."""
     return pd.DataFrame(
         {
             "czas": pd.Series(dtype="str"),
@@ -28,119 +27,103 @@ def pusta_historia() -> pd.DataFrame:
     )
 
 
-def generuj_towary(seed: int = 42) -> pd.DataFrame:
-    """Generuje powtarzalny stan początkowy towarów dla zadanego ziarna (seed)."""
+def generuj_towary(seed=42):
+    """Generuje powtarzalny stan poczatkowy towarow."""
     rng = random.Random(seed)
-    wiersze = [
-        {"nazwa": nazwa, "liczba": int(rng.randint(0, 30))}
-        for nazwa in DOMYSLNE_TOWARY
-    ]
+    wiersze = []
+    for nazwa in DOMYSLNE_TOWARY:
+        wiersze.append({"nazwa": nazwa, "liczba": int(rng.randint(0, 30))})
     df = pd.DataFrame(wiersze, columns=["nazwa", "liczba"])
     df["nazwa"] = df["nazwa"].astype("str")
     df["liczba"] = df["liczba"].astype("int64")
     return df
 
 
-def przyjecie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
-    """Realizuje dostawę: zwiększa stan o n sztuk na kopii DataFrame lub dopisuje nowy towar."""
-    nazwa_czyszczona = nazwa.strip()
-    if not nazwa_czyszczona:
-        raise ValueError("Nazwa towaru nie może być pusta.")
+def przyjecie(df, nazwa, n):
+    """Realizuje dostawe na kopii DataFrame lub dopisuje nowy towar."""
+    nazwa_ok = str(nazwa).strip()
+    if not nazwa_ok:
+        raise ValueError("Nazwa towaru nie moze byc pusta.")
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
-        raise ValueError("Ilość w dostawie musi być liczbą całkowitą większą lub równą 1.")
+        raise ValueError("Ilosc w dostawie musi byc liczba calkowita >= 1.")
 
     out = df.copy()
     out["liczba"] = out["liczba"].astype("int64")
 
-    maska = out["nazwa"] == nazwa_czyszczona
+    maska = out["nazwa"] == nazwa_ok
     if maska.any():
-        obecny_stan = int(out.loc[maska, "liczba"].iloc[0])
-        out.loc[maska, "liczba"] = obecny_stan + int(n)
+        obecny = int(out.loc[maska, "liczba"].iloc[0])
+        out.loc[maska, "liczba"] = obecny + int(n)
         return out
 
-    nowy_wiersz = pd.DataFrame(
-        {"nazwa": [nazwa_czyszczona], "liczba": [int(n)]}
-    )
-    nowy_wiersz["nazwa"] = nowy_wiersz["nazwa"].astype("str")
-    nowy_wiersz["liczba"] = nowy_wiersz["liczba"].astype("int64")
+    nowy = pd.DataFrame({"nazwa": [nazwa_ok], "liczba": [int(n)]})
+    nowy["nazwa"] = nowy["nazwa"].astype("str")
+    nowy["liczba"] = nowy["liczba"].astype("int64")
 
     if out.empty:
-        return nowy_wiersz.reset_index(drop=True)
+        return nowy.reset_index(drop=True)
+    return pd.concat([out, nowy], ignore_index=True)
 
-    return pd.concat([out, nowy_wiersz], ignore_index=True)
 
-
-def wydanie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
-    """Realizuje wydanie: zmniejsza stan o n sztuk na kopii DataFrame; przy 0 wiersz zostaje."""
-    nazwa_czyszczona = nazwa.strip()
-    if not nazwa_czyszczona:
-        raise ValueError("Nazwa towaru nie może być pusta.")
+def wydanie(df, nazwa, n):
+    """Realizuje wydanie na kopii DataFrame; przy stanie 0 wiersz zostaje."""
+    nazwa_ok = str(nazwa).strip()
+    if not nazwa_ok:
+        raise ValueError("Nazwa towaru nie moze byc pusta.")
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
-        raise ValueError("Ilość wydania musi być liczbą całkowitą większą lub równą 1.")
+        raise ValueError("Ilosc wydania musi byc liczba calkowita >= 1.")
 
     out = df.copy()
     out["liczba"] = out["liczba"].astype("int64")
 
-    maska = out["nazwa"] == nazwa_czyszczona
+    maska = out["nazwa"] == nazwa_ok
     if not maska.any():
-        raise ValueError(f"Towar '{nazwa_czyszczona}' nie istnieje w magazynie.")
+        raise ValueError(f"Towar '{nazwa_ok}' nie istnieje w magazynie.")
 
-    obecny_stan = int(out.loc[maska, "liczba"].iloc[0])
-    if int(n) > obecny_stan:
+    obecny = int(out.loc[maska, "liczba"].iloc[0])
+    if int(n) > obecny:
         raise ValueError(
-            f"Za mało towaru '{nazwa_czyszczona}': dostępnych {obecny_stan} szt., próba wydania {n} szt."
+            f"Za malo towaru '{nazwa_ok}': dostepne {obecny} szt., proba wydania {n} szt."
         )
 
-    out.loc[maska, "liczba"] = obecny_stan - int(n)
+    out.loc[maska, "liczba"] = obecny - int(n)
     return out
 
 
-def rejestruj_operacje(
-    historia_df: pd.DataFrame,
-    typ_operacji: str,
-    nazwa: str,
-    n: int,
-    stan_po: int,
-) -> pd.DataFrame:
-    """Dopisuje wpis o wykonanej operacji na kopii DataFrame historii i zwraca nową tabelę."""
+def rejestruj_operacje(historia_df, typ_operacji, nazwa, n, stan_po):
+    """Dopisuje wpis o wykonanej operacji na kopii historii."""
     if typ_operacji not in ("Dostawa", "Wydanie"):
-        raise ValueError("Niepoprawny typ operacji. Dozwolone: 'Dostawa' lub 'Wydanie'.")
-
-    nazwa_czyszczona = nazwa.strip()
-    if not nazwa_czyszczona:
-        raise ValueError("Nazwa towaru nie może być pusta.")
+        raise ValueError("Niepoprawny typ operacji.")
+    nazwa_ok = str(nazwa).strip()
+    if not nazwa_ok:
+        raise ValueError("Nazwa towaru nie moze byc pusta.")
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
-        raise ValueError("Ilość operacji musi być liczbą całkowitą większą lub równą 1.")
+        raise ValueError("Ilosc operacji musi byc liczba calkowita >= 1.")
     if not isinstance(stan_po, int) or isinstance(stan_po, bool) or stan_po < 0:
-        raise ValueError("Stan po operacji musi być liczbą całkowitą nieujemną.")
+        raise ValueError("Stan po operacji musi byc liczba calkowita >= 0.")
 
     out = historia_df.copy()
     znak = "+" if typ_operacji == "Dostawa" else "-"
-    znacznik_czasu = datetime.now().strftime("%H:%M:%S")
+    czas = datetime.now().strftime("%H:%M:%S")
 
-    nowy_wpis = pd.DataFrame(
+    wpis = pd.DataFrame(
         {
-            "czas": [znacznik_czasu],
+            "czas": [czas],
             "operacja": [typ_operacji],
-            "nazwa": [nazwa_czyszczona],
+            "nazwa": [nazwa_ok],
             "zmiana": [f"{znak}{int(n)}"],
             "stan_po": [int(stan_po)],
         }
     )
-    nowy_wpis["czas"] = nowy_wpis["czas"].astype("str")
-    nowy_wpis["operacja"] = nowy_wpis["operacja"].astype("str")
-    nowy_wpis["nazwa"] = nowy_wpis["nazwa"].astype("str")
-    nowy_wpis["zmiana"] = nowy_wpis["zmiana"].astype("str")
-    nowy_wpis["stan_po"] = nowy_wpis["stan_po"].astype("int64")
+    wpis["czas"] = wpis["czas"].astype("str")
+    wpis["operacja"] = wpis["operacja"].astype("str")
+    wpis["nazwa"] = wpis["nazwa"].astype("str")
+    wpis["zmiana"] = wpis["zmiana"].astype("str")
+    wpis["stan_po"] = wpis["stan_po"].astype("int64")
 
     if out.empty:
-        return nowy_wpis.reset_index(drop=True)
+        return wpis.reset_index(drop=True)
+    return pd.concat([out, wpis], ignore_index=True)
 
-    return pd.concat([out, nowy_wpis], ignore_index=True)
 
-
-def filtruj_towary(
-    df: pd.DataFrame,
-    szukaj: str = "",
-    tylko_zero: bool = False,
-    max_liczba: int |
+def filtruj_towary(df, szukaj
