@@ -4,26 +4,21 @@ import random
 import pandas as pd
 
 DOMYSLNE_TOWARY: list[str] = [
-    "Filtr oleju hydraulicznego",
-    "Rolka prowadząca masztu",
-    "Klocki hamulcowe osi przedniej",
-    "Wąż hydrauliczny wysokiego ciśnienia",
-    "Światło ostrzegawcze LED",
-    "Szczotka węglowa silnika",
-    "Uszczelniacz siłownika podnoszenia",
+    "Paleta drewniana EUR",
+    "Folia stretch czarna",
+    "Karton klapowy 600x400",
+    "Taśma pakowa akrylowa",
+    "Etykieta logistyczna termiczna",
+    "Narożnik ochronny tekturowy",
+    "Zafoliowany zestaw zgrzewek",
 ]
 
 
-def _pusty_magazyn() -> pd.DataFrame:
-    """Tworzy pusty DataFrame o wymaganej strukturze kolumn i typach."""
-    return pd.DataFrame({"nazwa": pd.Series(dtype="str"), "liczba": pd.Series(dtype="int64")})
-
-
 def generuj_towary(seed: int = 42) -> pd.DataFrame:
-    """Generuje powtarzalny stan początkowy magazynu dla zadanego ziarna (seed)."""
+    """Generuje powtarzalny stan początkowy towarów dla zadanego ziarna (seed)."""
     rng = random.Random(seed)
     wiersze = [
-        {"nazwa": nazwa, "liczba": int(rng.randint(0, 25))}
+        {"nazwa": nazwa, "liczba": int(rng.randint(0, 30))}
         for nazwa in DOMYSLNE_TOWARY
     ]
     df = pd.DataFrame(wiersze, columns=["nazwa", "liczba"])
@@ -33,12 +28,12 @@ def generuj_towary(seed: int = 42) -> pd.DataFrame:
 
 
 def przyjecie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
-    """Zwiększa stan towaru o n sztuk na kopii DataFrame lub dopisuje nowy towar."""
+    """Realizuje dostawę: zwiększa stan o n sztuk na kopii DataFrame lub dopisuje nowy towar."""
     nazwa_czyszczona = nazwa.strip()
     if not nazwa_czyszczona:
         raise ValueError("Nazwa towaru nie może być pusta.")
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
-        raise ValueError("Ilość przyjęcia musi być liczbą całkowitą większą lub równą 1.")
+        raise ValueError("Ilość w dostawie musi być liczbą całkowitą większą lub równą 1.")
 
     out = df.copy()
     out["liczba"] = out["liczba"].astype("int64")
@@ -62,7 +57,7 @@ def przyjecie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
 
 
 def wydanie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
-    """Zmniejsza stan towaru o n sztuk na kopii DataFrame; przy stanie 0 wiersz pozostaje."""
+    """Realizuje wydanie: zmniejsza stan o n sztuk na kopii DataFrame; przy 0 wiersz zostaje."""
     nazwa_czyszczona = nazwa.strip()
     if not nazwa_czyszczona:
         raise ValueError("Nazwa towaru nie może być pusta.")
