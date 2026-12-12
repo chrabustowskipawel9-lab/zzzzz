@@ -15,7 +15,6 @@ DOMYSLNE_TOWARY = [
 
 
 def pusta_historia():
-    """Tworzy pusty DataFrame historii operacji."""
     return pd.DataFrame(
         {
             "czas": pd.Series(dtype="str"),
@@ -28,32 +27,30 @@ def pusta_historia():
 
 
 def generuj_towary(seed=42):
-    """Generuje powtarzalny stan poczatkowy towarow."""
     rng = random.Random(seed)
-    wiersze = []
+    dane = []
     for nazwa in DOMYSLNE_TOWARY:
-        wiersze.append({"nazwa": nazwa, "liczba": int(rng.randint(0, 30))})
-    df = pd.DataFrame(wiersze, columns=["nazwa", "liczba"])
+        dane.append({"nazwa": nazwa, "liczba": int(rng.randint(0, 30))})
+    df = pd.DataFrame(dane, columns=["nazwa", "liczba"])
     df["nazwa"] = df["nazwa"].astype("str")
     df["liczba"] = df["liczba"].astype("int64")
     return df
 
 
 def przyjecie(df, nazwa, n):
-    """Realizuje dostawe na kopii DataFrame lub dopisuje nowy towar."""
     nazwa_ok = str(nazwa).strip()
     if not nazwa_ok:
         raise ValueError("Nazwa towaru nie moze byc pusta.")
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
-        raise ValueError("Ilosc w dostawie musi byc liczba calkowita >= 1.")
+        raise ValueError("Ilosc musi byc liczba calkowita >= 1.")
 
     out = df.copy()
     out["liczba"] = out["liczba"].astype("int64")
 
     maska = out["nazwa"] == nazwa_ok
     if maska.any():
-        obecny = int(out.loc[maska, "liczba"].iloc[0])
-        out.loc[maska, "liczba"] = obecny + int(n)
+        stan_teraz = int(out.loc[maska, "liczba"].iloc[0])
+        out.loc[maska, "liczba"] = stan_teraz + int(n)
         return out
 
     nowy = pd.DataFrame({"nazwa": [nazwa_ok], "liczba": [int(n)]})
@@ -66,12 +63,11 @@ def przyjecie(df, nazwa, n):
 
 
 def wydanie(df, nazwa, n):
-    """Realizuje wydanie na kopii DataFrame; przy stanie 0 wiersz zostaje."""
     nazwa_ok = str(nazwa).strip()
     if not nazwa_ok:
         raise ValueError("Nazwa towaru nie moze byc pusta.")
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
-        raise ValueError("Ilosc wydania musi byc liczba calkowita >= 1.")
+        raise ValueError("Ilosc musi byc liczba calkowita >= 1.")
 
     out = df.copy()
     out["liczba"] = out["liczba"].astype("int64")
@@ -80,27 +76,26 @@ def wydanie(df, nazwa, n):
     if not maska.any():
         raise ValueError(f"Towar '{nazwa_ok}' nie istnieje w magazynie.")
 
-    obecny = int(out.loc[maska, "liczba"].iloc[0])
-    if int(n) > obecny:
+    stan_teraz = int(out.loc[maska, "liczba"].iloc[0])
+    if int(n) > stan_teraz:
         raise ValueError(
-            f"Za malo towaru '{nazwa_ok}': dostepne {obecny} szt., proba wydania {n} szt."
+            f"Za malo towaru '{nazwa_ok}': dostepne {stan_teraz} szt., proba wydania {n} szt."
         )
 
-    out.loc[maska, "liczba"] = obecny - int(n)
+    out.loc[maska, "liczba"] = stan_teraz - int(n)
     return out
 
 
 def rejestruj_operacje(historia_df, typ_operacji, nazwa, n, stan_po):
-    """Dopisuje wpis o wykonanej operacji na kopii historii."""
     if typ_operacji not in ("Dostawa", "Wydanie"):
         raise ValueError("Niepoprawny typ operacji.")
     nazwa_ok = str(nazwa).strip()
     if not nazwa_ok:
         raise ValueError("Nazwa towaru nie moze byc pusta.")
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
-        raise ValueError("Ilosc operacji musi byc liczba calkowita >= 1.")
+        raise ValueError("Ilosc musi byc liczba calkowita >= 1.")
     if not isinstance(stan_po, int) or isinstance(stan_po, bool) or stan_po < 0:
-        raise ValueError("Stan po operacji musi byc liczba calkowita >= 0.")
+        raise ValueError("Stan po operacji musi byc >= 0.")
 
     out = historia_df.copy()
     znak = "+" if typ_operacji == "Dostawa" else "-"
@@ -126,4 +121,18 @@ def rejestruj_operacje(historia_df, typ_operacji, nazwa, n, stan_po):
     return pd.concat([out, wpis], ignore_index=True)
 
 
-def filtruj_towary(df, szukaj
+def filtruj_towary(df, szukaj="", tylko_zero=False, max_liczba=None):
+    out = df.copy()
+    out["liczba"] = out["liczba"].astype("int64")
+
+    fraza = str(szukaj).strip().lower()
+    if fraza:
+        out = out[out["nazwa"].str.lower().str.contains(fraza, na=False)]
+
+    if tylko_zero:
+        out = out[out["liczba"] == 0]
+
+    if max_liczba is not None:
+        out = out[out["liczba"] <= int(max_liczba)]
+
+    return out.reset_index(drop=True)
